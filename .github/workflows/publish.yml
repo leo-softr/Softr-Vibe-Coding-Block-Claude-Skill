@@ -19,6 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      # npm trusted publishing (OIDC): GitHub proves the run to npm, so no NPM_TOKEN secret.
+      # The trusted publisher is set on npmjs.com (package settings, Trusted publishing:
+      # leo-softr / Softr-Vibe-Coding-Block-Claude-Skill / publish.yml).
+      id-token: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -30,10 +34,14 @@ jobs:
       - name: Check relative links in the docs
         run: python3 .github/scripts/check-links.py
 
+      # Trusted publishing needs Node 22.14 or later and npm 11.5.1 or later.
       - uses: actions/setup-node@v6
         with:
-          node-version: '20'
+          node-version: '24'
           registry-url: 'https://registry.npmjs.org'
+
+      - name: Use npm 11.5.1 or later
+        run: npm install -g npm@^11.5.1 && npm --version
 
       - name: Check whether version changed
         id: check
@@ -202,8 +210,6 @@ jobs:
       - name: Publish to npm
         if: steps.check.outputs.skip == 'false'
         run: npm publish --access public
-        env:
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
 
       - name: Commit updated CHANGELOG.md
         if: steps.check.outputs.skip == 'false'
