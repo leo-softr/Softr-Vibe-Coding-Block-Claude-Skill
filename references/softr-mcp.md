@@ -19,7 +19,7 @@ The official Softr MCP server (`https://mcp.softr.io/mcp`) gives an AI assistant
 - [Vibe coding block tools](#vibe-coding-block-tools) — incl. [what the server enforces on a block's data endpoints](#what-the-server-enforces-on-a-blocks-data-endpoints), [a create-only connection on a public block](#a-create-only-connection-on-a-public-block) and [when a push is blocked](#when-a-push-is-blocked)
 - [Adopting Studio-AI-generated code](#adopting-studio-ai-generated-code)
 - [Vibe coding gotchas (official)](#vibe-coding-gotchas-official)
-- [Application management tools](#application-management-tools) — incl. [navigation menus and their items](#navigation-menus-and-their-items), [condition-based user groups](#condition-based-user-groups), [testing as any user via "Preview as"](#testing-as-any-app-user-without-logins--the-preview-as-switcher) and [data restrictions](#data-restrictions)
+- [Application management tools](#application-management-tools) — incl. [navigation menus and their items](#navigation-menus-and-their-items), [condition-based user groups](#condition-based-user-groups), [testing as any user via "Preview as"](#testing-as-any-app-user-without-logins--the-preview-as-switcher), [data restrictions](#data-restrictions) and [server reads in code apps, which stop at 100 rows](#code-apps-server-reads-stop-at-100-rows)
 - [Browsing integrations (external data sources)](#browsing-integrations-external-data-sources)
 - [Softr Database tools](#softr-database-tools) — incl. [putting files into attachment fields](#putting-files-into-attachment-fields), [choosing a table's primary field](#choosing-a-tables-primary-field) and [saved views](#saved-views)
 - [Workflows](#workflows) — incl. writing FILTER conditions with `workflow_update_filter_node_condition` (2026-11-13), `workflow_validate` and run history
@@ -1384,6 +1384,63 @@ is idempotent: an id the app does not hold returns `deleted: false` rather than 
 **Before relying on a restriction, test it as a member of each group** with the
 [Preview-as rig](#testing-as-any-app-user-without-logins--the-preview-as-switcher): mint a fresh
 preview, read the block's list `total`, and try a by-id request for a record the rule should hide.
+
+### Code apps: server reads stop at 100 rows
+
+A code app (`application_get` returns `applicationType: "APP"`) keeps its pages as route files and
+reads data in server functions (`createServerFn`) through the `ds` client of `@softr/sdk/server`.
+Seen 2026-12-10 on a live code app with 755 projects, 950 users and about 3,000 billing periods:
+
+- **One `ds.list(query)` read returns 100 rows at most, whatever `.limit()` asks.** `.limit(200)`
+  returned 100, with no error. Pickers and lists simply stop at row 100 of their sort order.
+  `ds.options` has the same cap.
+- **`ds.chart` does not stop at 100.** A grouped chart read returned 236 groups.
+- **Read every page with `.offset()`.** A result carries `records` and `total`. Step by the number
+  of rows the first read returned, not by the limit you asked for. Keep the same `where` and
+  `orderBy` on every page. The helper below reads the first page, then the rest 8 at a time, in order:
+
+```ts
+// src/lib/read-all.ts
+const PARALLEL = 8
+
+export async function readAll<R>(
+  page: (offset: number | null) => PromiseLike<{ records: Array<R>; total: number }>,
+): Promise<Array<R>> {
+  const first = await page(null)
+  const step = first.records.length
+  if (step === 0 || step >= first.total) return first.records
+  const offsets: Array<number> = []
+  for (let at = step; at < first.total; at += step) offsets.push(at)
+  const rows = [...first.records]
+  for (let start = 0; start < offsets.length; start += PARALLEL) {
+    const batch = await Promise.all(
+      offsets.slice(start, start + PARALLEL).map((at) => page(at)),
+    )
+    for (const result of batch) rows.push(...result.records)
+  }
+  return rows
+}
+
+// In a server function:
+const projects = await readAll((offset) =>
+  ds.list(projectsQuery).orderBy((q) => q['name'].asc).limit(100).offset(offset),
+)
+```
+
+- **Wrap a module-level helper that calls `ds` in `createServerOnlyFn`** (from
+  `@tanstack/react-start`). Without it the helper stays in the browser bundle with its server-only
+  import, and the build refuses the page. A helper declared inside a handler needs no wrapper.
+- **Read only what the screen needs.** Each page is one more request. Load a list of thousands
+  only for the users and screens that use it, and fetch known records with `ds.get(query, { id })`
+  per id instead of reading the whole table.
+- **Find the reads to check:** search the app for `.limit(` and `ds.options` with
+  `application_search`, and compare each read with its table's row count
+  (`database_aggregate_records`, COUNT). A read scoped to one record (one project, one person)
+  usually stays under 100.
+- **Test the fix against live data** with `application_call_server_function` and `asUserEmail`, as
+  one user of each group (for example an admin, a staff member and a client). It runs the
+  unpublished code as that user, with that user's data restrictions. Compare the row counts with
+  the database. A call to a function that writes changes live data.
 
 ## Browsing integrations (external data sources)
 
