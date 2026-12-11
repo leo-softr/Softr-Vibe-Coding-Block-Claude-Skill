@@ -4,6 +4,12 @@ All notable changes to this skill are documented here. Versions follow [Semantic
 
 Entries from 1.3.1 onward are generated automatically from git commit subjects between version bumps (see `.github/workflows/publish.yml`). Entries before 1.3.1 were backfilled by hand from the existing commit history.
 
+## [2.27.1] - 2026-12-11
+- Webhook workflows: the MCP does not save the Respond to Webhook body (status code works), test events only while unpublished, cost; a Users row is an app user (2.27.1)
+- CI: back to the normal npm log on publish; note how to debug a trusted publishing failure
+- CI: verbose npm log on publish, to show the trusted publishing exchange (2.27.0)
+- CI: publish to npm with trusted publishing, no NPM_TOKEN (2.27.0)
+
 ## [2.27.0] - 2026-12-11
 - CI: verbose npm log on publish, to show the trusted publishing exchange (2.27.0)
 - CI: publish to npm with trusted publishing, no NPM_TOKEN (2.27.0)
