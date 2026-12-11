@@ -22,7 +22,7 @@ The official Softr MCP server (`https://mcp.softr.io/mcp`) gives an AI assistant
 - [Application management tools](#application-management-tools) — incl. [navigation menus and their items](#navigation-menus-and-their-items), [condition-based user groups](#condition-based-user-groups), [testing as any user via "Preview as"](#testing-as-any-app-user-without-logins--the-preview-as-switcher), [data restrictions](#data-restrictions) and [server reads in code apps, which stop at 100 rows](#code-apps-server-reads-stop-at-100-rows)
 - [Browsing integrations (external data sources)](#browsing-integrations-external-data-sources)
 - [Softr Database tools](#softr-database-tools) — incl. [putting files into attachment fields](#putting-files-into-attachment-fields), [choosing a table's primary field](#choosing-a-tables-primary-field) and [saved views](#saved-views)
-- [Workflows](#workflows) — incl. writing FILTER conditions with `workflow_update_filter_node_condition` (2026-11-13), `workflow_validate` and run history
+- [Workflows](#workflows) — incl. writing FILTER conditions with `workflow_update_filter_node_condition` (2026-11-13), `workflow_validate`, run history and [webhook workflows](#webhook-workflows), whose reply body the MCP does not save (2026-12-11)
 - [Per-application MCP servers](#per-application-mcp-servers)
 - [Two delivery paths for this skill](#two-delivery-paths-for-this-skill)
 - [When the MCP is not installed](#when-the-mcp-is-not-installed)
@@ -918,6 +918,15 @@ The Applications area goes well beyond reads (roster as delivered 2026-10-01; be
 - **A new app comes with a default test user** (`testuser@example.com`, seen in the one app we created) in no group. Deactivate it before go-live, or keep it as the no-group test account. An app made with `application_create` on 2026-10-13 had none: `application_list_users` listed only the two users we added.
 - **After a subdomain change, the old address returns 404 with no redirect**, so every old link is dead. Re-read `application_get` afterwards for the app's email sender, which showed the subdomain-based address before the change. Whether the sender follows the change was not checked.
 
+**A row in the app's Softr Database Users table is an app user** (verified live 2026-12-11). A Users
+row with an Email becomes an app user at once, with status `NOT_INVITED`, in the user group of its
+Role, and nobody is emailed. Deleting the Users row does not remove the user: it only deactivates it
+(status `DEACTIVATED`, groups removed). `application_remove_user` removes it. So a workflow or a block
+that adds a Users row adds an app user, and a test row with an email leaves a deactivated user behind
+until `application_remove_user` clears it ([qa-playbook.md](qa-playbook.md#live-write-pass-with-a-read-only-checker)).
+Compare `application_add_user`, which makes a `NOT_INVITED` user in no group (in the Studio-only list
+below).
+
 Combined with the database tools (`database_create` / `database_create_table` / `database_create_field`) and `vibe_coding_block_create` + `application_publish`, the tool set for scaffolding a full app end to end now exists. (Existence-verified only — that pipeline hasn't been run live; treat the first full scaffold as an experiment, not a routine.)
 
 **Etiquette from the server's own instructions:** after changing a block, link the page as `https://studio.softr.io/applications/{applicationId}/pages/{pageId}`; offer `application_preview` or `application_publish`, but **only publish when the user asks**.
@@ -1799,14 +1808,14 @@ below was written before it existed.
 
 **The node catalog is huge** — live-enumerated 2026-08-31: **418 node types (58 triggers + 360 actions) across 56 applications.** The parts that matter most for this skill:
 
-- **Softr-native triggers:** one-time + recurring schedules, `WEBHOOK` (inbound webhook), `SOFTR_EMAIL_RECEIVED` (inbound email! — delivery mechanism not captured), Softr Databases record events (added / updated / deleted / meets-conditions / enters-view / "run custom workflow on selected records"), Softr Apps events (Add Record form submitted, Edit Record form submitted, form submitted, user added, comment added) — and **"Run custom workflow"** (`SOFTR_APPS_TRIGGER_WORKFLOW`; this file called it "Run Custom Workflow action triggered" until 2026-10-05, and the live label is "Run custom workflow"). This is the receiving end of the vibe block's `TRIGGER_CUSTOM_WORKFLOW` action.
+- **Softr-native triggers:** one-time + recurring schedules, `WEBHOOK` (inbound webhook; see [Webhook workflows](#webhook-workflows)), `SOFTR_EMAIL_RECEIVED` (inbound email! — delivery mechanism not captured), Softr Databases record events (added / updated / deleted / meets-conditions / enters-view / "run custom workflow on selected records"), Softr Apps events (Add Record form submitted, Edit Record form submitted, form submitted, user added, comment added) — and **"Run custom workflow"** (`SOFTR_APPS_TRIGGER_WORKFLOW`; this file called it "Run Custom Workflow action triggered" until 2026-10-05, and the live label is "Run custom workflow"). This is the receiving end of the vibe block's `TRIGGER_CUSTOM_WORKFLOW` action.
   - **From the block:** the live developer guide documents `navigate(setting, { recordId, datasourceId })` on a `TRIGGER_CUSTOM_WORKFLOW` setting, callable for example from `useRecordCreate`'s `onSuccess`, and says "the builder picks which action it points at" (documented, checked 2026-10-05). We have not yet run it end to end ourselves.
   - **The trigger and its payload:** its only input is `corsAllowedOrigins`. Saved payloads look like `{ body: { ... }, query: {} }`, with `body` holding whatever the triggering action mapped. Native buttons can map form or record fields; the vibe path documents only `recordId` and `datasourceId`.
   - **Who can call it:** the endpoint is browser-callable (per its spec, an empty `corsAllowedOrigins` allows any origin), so re-read the record server-side rather than trusting the body.
   - **Wait screen:** `workflow_create` scaffolds the Show Wait Screen and End User Interactions steps for this trigger. Whether a vibe `navigate()` call shows the wait screen is undocumented; the docs describe the toggle only on native app actions.
 
   See SKILL.md's NavigationAction action-types list.
-- **Softr-native actions:** `BRANCH`, `FILTER`, `WAIT`, `LOOP_ACTION_GROUP` (run each list item through the same steps), `SOFTR_SEND_EMAIL`, `CALL_API` (REST), `WEBPAGE_SCRAPPER`, `PDF_TO_TEXT`, `COMPRESS_FILES` (zip + download link), `TRANSFORM_DATA`, `RESPONDED_TO_WEBHOOK` (custom HTTP response to the webhook caller); Softr DB record CRUD incl. bulk update/delete and find; Softr Apps user management (find / create / delete / deactivate / activate / invite user, send push notification).
+- **Softr-native actions:** `BRANCH`, `FILTER`, `WAIT`, `LOOP_ACTION_GROUP` (run each list item through the same steps), `SOFTR_SEND_EMAIL`, `CALL_API` (REST), `WEBPAGE_SCRAPPER`, `PDF_TO_TEXT`, `COMPRESS_FILES` (zip + download link), `TRANSFORM_DATA`, `RESPONDED_TO_WEBHOOK` (custom HTTP response to the webhook caller; over MCP only its status code sticks, see [Webhook workflows](#webhook-workflows)); Softr DB record CRUD incl. bulk update/delete and find; Softr Apps user management (find / create / delete / deactivate / activate / invite user, send push notification).
 - **`CUSTOM_CODE`:** runs custom **JavaScript or Python** inside a workflow. Its input and output contract (an object `inputData`, the result under `$.body`) is the `CUSTOM_CODE` bullet in the build-loop findings below.
 - **AI actions:** Softr AI, OpenAI, Anthropic, Gemini, and Mistral each ship Write / Summarize / Categorize / Custom-prompt nodes; OpenAI adds gpt-image-2 image generation. Pinecone, Firecrawl, Replicate, and Linkup nodes exist too.
 - **Integration apps (top of 56):** Stripe (36 nodes), QuickBooks (24), ActiveCampaign (23), SharePoint (22), Asana (18), Gmail/Attio/Brevo/Resend (12 each), ClickUp/Zendesk (10), Airtable/Notion/Cal.com/HubSpot/Xero/DocuSign/Apollo (9 each), Sheets/Excel (8), monday/SQL/Jira (7), Slack/Telegram (6), plus Salesforce, Coda, Calendly, Twilio, Zoom, Linear, Trello, form tools (Typeform/Tally/Jotform/Fillout), and more.
@@ -1817,7 +1826,7 @@ below was written before it existed.
 - **Test-first is mandated:** every testable node needs a test run before its outputs become referenceable by downstream nodes. Each node carries a `testRunMode` — `REAL_ONLY`, `MOCK_ONLY`, or `MOCK_AND_REAL` — so some nodes can only be tested against real side effects while others mock. See the test-safety rules under build-loop findings below before testing anything against a production workspace.
 - **Workflows are owned by a workspace, and can now be pinned to an app** (verified 2026-10-05 from the tool definitions). `workflow_create` still requires a `workspaceId`; its optional `applicationId` "pins the workflow to it, so it is listed on that app's Workflows tab", and `workflow_list({ applicationId })` lists the workflows pinned to an app. Leave `applicationId` out for a workflow that belongs to the workspace as a whole. Pinning or not, `application_preview` / `application_publish` do not apply to workflows. Link a workflow as `https://studio.softr.io/workflow/{workflowId}`.
 
-**Build-loop findings (verified live 2026-09-01, first end-to-end production build — 10 workflows; bullets dated later come from a second production build, 2026-09-18/19, and its filter pass of 2026-11-13):**
+**Build-loop findings (verified live 2026-09-01, first end-to-end production build — 10 workflows; bullets dated later come from a second production build, 2026-09-18/19, its filter pass of 2026-11-13, and a webhook build of 2026-12-11):**
 
 - **`workflow_create` instantiates an OLD version of the trigger node.** Immediately call `workflow_replace_trigger_node` with the **same trigger type** — the replacement lands at the current version with the current inputs. Example: `updateField` on `SOFTR_TABLES_RECORD_UPDATED` (fire only when a watched field changes; it takes an UPDATED_AT-type field, see "Trigger scope" below) only exists at v1.2.0; the version `workflow_create` instantiates doesn't have it. Do it before anything references the trigger: the replacement gets a **new node id** (see the `workflow_replace_node` bullet below).
 - **Write a Workflow FILTER node's condition with `workflow_update_filter_node_condition`** (verified live 2026-11-13: 12 filter paths on a production client workspace written this way and read back). The engine evaluates a FILTER's condition on its **outgoing path** (the `paths` entry whose `fromActionId` is the filter), and this tool writes it there. Arguments: `workflowId`, `nodeId` (the FILTER node) and `condition`. Omitting `condition` clears it, and a FILTER without a condition passes every run. A given `condition` replaces the whole stored one.
@@ -1858,6 +1867,7 @@ below was written before it existed.
   - **A trigger's view is a dynamic input.** `workflow_get_dynamic_input_options` listed a table's saved views for a "Record enters view" trigger, and the returned value re-pointed the trigger at a new view (2026-11-13). Make the view first with `database_create_view` ([Saved views](#saved-views)).
   - **A workflow has exactly one trigger**, and "Record added" (`SOFTR_TABLES_NEW_RECORD`) and "Record updated" (`SOFTR_TABLES_RECORD_UPDATED`) are separate trigger types, so reacting to both takes two workflows. Whether creating a record also emits an "updated" event is unknown; make the pair idempotent so it does not matter.
 - **Record-write field modes** (written over MCP 2026-09-18). Each field in a Softr Database record write carries a `modificationType`. `ADD_VALUE` adds to a multi-value field (multi-select, multi-link) and keeps what is there; `REPLACE_VALUE` overwrites the whole value, so on a multi-link it drops every earlier link; `CLEAR_VALUE` empties the field (sent with `value: ""`). Use `ADD_VALUE` to give a record one more link or option. These write steps have not run yet (testing one performs the real write), so how `ADD_VALUE` treats a value that is already present is unverified.
+- **A record write to the app's Softr Database Users table adds an app user** (2026-12-11): a row with an Email becomes a `NOT_INVITED` user in its Role's group at once, and deleting the row only deactivates that user. Details under [Application management tools](#application-management-tools).
 - **`serialExecution: true`** in a workflow's configuration (set with `workflow_update_configuration`, confirmed by read-back, 2026-09-18) makes runs queue instead of overlapping. We set it on a workflow that appends to a multi-link field: two runs at the same moment would each read-modify-write the same array, and one append could be lost.
 - **`continueOnError` is stored on the path, not on the node** (2026-09-19). Turned on with `workflow_update_node_continue_on_error`, it shows up as a `SUCCEEDED OR FAILED` condition on the node's outgoing `paths` entry. Without it a failed step ends the run, so a guard stamp after it never happens and the whole notice goes out again on the next edit. On the **last step inside a loop** the entry has the condition but **no `toActionId`**, and whether the engine reads that as "carry on with the next item" is unproven. Test it with one deliberately bad item mid-list and check that the items after it still ran.
 - **Time-based sends** (a proof of concept, 2026-09-01): a formula field flips (to `"yes"`, say) on the target day, a filtered view picks up the records where it has flipped, and a "Record enters view" trigger fires when one enters.
@@ -1871,6 +1881,34 @@ below was written before it existed.
   - `CUSTOM_CODE` is `REAL_ONLY` too, but a node whose code calls no integration and writes nothing is safe to test, and testing it is how you get the non-empty sample later references need (2026-09-19).
 
 **Why this matters to block work:** Softr Workflows are now the Softr-native answer to the "block writes to its own table, backend cascades the rest" pattern — for **Softr Database backends** what [airtable-automations.md](airtable-automations.md) is for Airtable backends. See the cross-table alternatives in [../datasources/writing.md](../datasources/writing.md#cross-table-operations).
+
+### Webhook workflows
+
+Verified live 2026-12-11, on two production workflows with a `WEBHOOK` trigger, a `CUSTOM_CODE` step and a
+`RESPONDED_TO_WEBHOOK` ("Respond to Webhook") step, called from a Zap.
+
+- **The webhook URL is the only key to the workflow.** Anyone who has it can run the workflow, so keep
+  it out of files, task notes and chat, and never write it, or the trigger's id, into a skill.
+- **The trigger's output holds `body`, `query`, `files` and `header`.** Reference the caller's fields as
+  `$.body.<key>`.
+- **Test events are recorded only while the workflow is unpublished.** A test event sent with
+  `workflow_test`'s `triggerSamples` gives the trigger the sample that later references are checked
+  against ([Reference validation](#workflows) above), so send it before the first publish.
+- **The MCP does not save the Response body of "Respond to Webhook".** `workflow_update_node_inputs`
+  accepts the step's `body` input and reports it in `updatedInputs`, but does not store it. A bare
+  `{outputs...}` token, a JSON template with tokens inside and a plain JSON literal were each tried:
+  `workflow_get` showed no `body`, the run log's step input had no `body`, and the live HTTP reply had
+  0 bytes. A node test of the step always shows `body: null`, so a test cannot show the problem either.
+- **The Status code input does work.** It takes a token such as `{outputs.<code step>:::$.body.status}`,
+  and live calls returned 200, 400, 404 and 409 from it. Response type Text answers with
+  `content-type: text/plain`.
+- **Design the caller around the status code.** The workaround used: the caller needs only the status,
+  and a later workflow gets the keys the caller already has (an email, a name) instead of an id from
+  the reply. The other way out is to type the body by hand in Studio; a later MCP edit of that step may
+  drop it again (not tested). The caller then sees only a status, so the reason for a 400 or 404 is in
+  the workflow's run log ([run history](#workflows) above).
+- **Cost and speed.** A webhook run of one code step plus the reply cost 2 credits. Replies took 0.7 s
+  (a 400 from the code step) to 1.8 s (a run that wrote records).
 
 ## Per-application MCP servers
 

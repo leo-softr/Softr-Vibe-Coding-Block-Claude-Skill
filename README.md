@@ -313,6 +313,10 @@ softr-vibe-coding/
 │   │                                 # Oct 23 2026 (2.23.0): application_page_set_permissions (a page's VIEW only: public
 │   │                                 # pages over MCP, refusals seen, nav item takes the page's group) and application_page_delete
 │   │                                 # (home and utility pages refused, the page's nav item is left behind as a dead link)
+│   │                                 # Dec 11 2026 (2.27.1): webhook workflows: the MCP does not save the
+│   │                                 # Respond to Webhook body (the status code token works), test events only
+│   │                                 # while unpublished, trigger output, cost and speed; a Softr Database
+│   │                                 # Users row is a NOT_INVITED app user in its Role's group
 │   ├── browser-checks.md             # Checking a pushed block in a browser with
 │   │                                 # the agent-browser CLI (ask before installing):
 │   │                                 # preview cookie, shadow-DOM refs grepped in the

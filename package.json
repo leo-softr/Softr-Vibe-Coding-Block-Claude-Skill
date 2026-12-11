@@ -1,6 +1,6 @@
 {
   "name": "softr-vibe-coding",
-  "version": "2.27.0",
+  "version": "2.27.1",
   "description": "Claude Code skill for building and fixing Softr apps: Vibe Coding blocks (TSX/JSX), Softr MCP work, Custom Code CSS for Softr's header and navigation, and app QA. Installs into ~/.claude/skills/ and auto-updates on each Claude Code session.",
   "bin": {
     "softr-vibe-coding": "cli/cli.js"
