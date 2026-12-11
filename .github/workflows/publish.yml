@@ -209,8 +209,9 @@ jobs:
 
       - name: Publish to npm
         if: steps.check.outputs.skip == 'false'
-        # Verbose, so a failed trusted-publishing (OIDC) token exchange shows its reason.
-        run: npm publish --access public --loglevel verbose
+        # If this fails with E404, rerun with --loglevel verbose: the "oidc" lines say why
+        # (for example "package not found" = no trusted publisher matches this repo and workflow).
+        run: npm publish --access public
 
       - name: Commit updated CHANGELOG.md
         if: steps.check.outputs.skip == 'false'
