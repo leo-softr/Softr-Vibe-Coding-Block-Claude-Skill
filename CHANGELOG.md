@@ -4,6 +4,11 @@ All notable changes to this skill are documented here. Versions follow [Semantic
 
 Entries from 1.3.1 onward are generated automatically from git commit subjects between version bumps (see `.github/workflows/publish.yml`). Entries before 1.3.1 were backfilled by hand from the existing commit history.
 
+## [2.27.0] - 2026-12-11
+- CI: verbose npm log on publish, to show the trusted publishing exchange (2.27.0)
+- CI: publish to npm with trusted publishing, no NPM_TOKEN (2.27.0)
+- Code apps: server reads stop at 100 rows; readAll pattern to read every page (2.27.0)
+
 ## [2.26.0] - 2026-11-18
 - Description covers all Softr app work (blocks, fixes, Softr MCP, Custom Code, QA) with a Not-for line; generic dashboard and vibe-coding triggers out (2.26.0)
 
