@@ -4,6 +4,9 @@ All notable changes to this skill are documented here. Versions follow [Semantic
 
 Entries from 1.3.1 onward are generated automatically from git commit subjects between version bumps (see `.github/workflows/publish.yml`). Entries before 1.3.1 were backfilled by hand from the existing commit history.
 
+## [2.27.2] - 2026-12-14
+- Workflow email: Softr's Send email costs 5 credits per email (Gmail 1), fails on example.com, cannot be node-tested inside a loop; an empty loop sample blocks publish (2.27.2)
+
 ## [2.27.1] - 2026-12-11
 - Webhook workflows: the MCP does not save the Respond to Webhook body (status code works), test events only while unpublished, cost; a Users row is an app user (2.27.1)
 - CI: back to the normal npm log on publish; note how to debug a trusted publishing failure
