@@ -317,6 +317,10 @@ softr-vibe-coding/
 │   │                                 # Respond to Webhook body (the status code token works), test events only
 │   │                                 # while unpublished, trigger output, cost and speed; a Softr Database
 │   │                                 # Users row is a NOT_INVITED app user in its Role's group
+│   │                                 # Dec 14 2026 (2.27.2): sending email from a workflow: Softr's
+│   │                                 # Send email costs 5 credits per email (Gmail's 1), fails on
+│   │                                 # example.com (Postmark), cannot be node-tested inside a loop;
+│   │                                 # an empty loop sample blocks publish; a stray Gmail step
 │   ├── browser-checks.md             # Checking a pushed block in a browser with
 │   │                                 # the agent-browser CLI (ask before installing):
 │   │                                 # preview cookie, shadow-DOM refs grepped in the

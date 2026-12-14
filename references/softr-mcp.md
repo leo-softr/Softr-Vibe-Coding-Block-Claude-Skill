@@ -22,7 +22,7 @@ The official Softr MCP server (`https://mcp.softr.io/mcp`) gives an AI assistant
 - [Application management tools](#application-management-tools) — incl. [navigation menus and their items](#navigation-menus-and-their-items), [condition-based user groups](#condition-based-user-groups), [testing as any user via "Preview as"](#testing-as-any-app-user-without-logins--the-preview-as-switcher), [data restrictions](#data-restrictions) and [server reads in code apps, which stop at 100 rows](#code-apps-server-reads-stop-at-100-rows)
 - [Browsing integrations (external data sources)](#browsing-integrations-external-data-sources)
 - [Softr Database tools](#softr-database-tools) — incl. [putting files into attachment fields](#putting-files-into-attachment-fields), [choosing a table's primary field](#choosing-a-tables-primary-field) and [saved views](#saved-views)
-- [Workflows](#workflows) — incl. writing FILTER conditions with `workflow_update_filter_node_condition` (2026-11-13), `workflow_validate`, run history and [webhook workflows](#webhook-workflows), whose reply body the MCP does not save (2026-12-11)
+- [Workflows](#workflows) — incl. writing FILTER conditions with `workflow_update_filter_node_condition` (2026-11-13), `workflow_validate`, run history, [webhook workflows](#webhook-workflows), whose reply body the MCP does not save (2026-12-11), and [sending email](#sending-email-from-a-workflow): credits per email, and the send step inside a loop that cannot be node-tested (2026-12-14)
 - [Per-application MCP servers](#per-application-mcp-servers)
 - [Two delivery paths for this skill](#two-delivery-paths-for-this-skill)
 - [When the MCP is not installed](#when-the-mcp-is-not-installed)
@@ -906,7 +906,7 @@ The Applications area goes well beyond reads (roster as delivered 2026-10-01; be
 | Workspace | `workspace_list`, `workspace_list_email_senders`, `workspace_verify_email_sender` (in the roster of 2026-10-23). `get_workspace_integrations` has been missing since the roster of 2026-10-06; `integration_list` covers it ([integrations drill-down](#browsing-integrations-external-data-sources) below) |
 | Feedback to Softr | `send_feedback` (in the roster of 2026-10-23, in place of `report_missing_capability`; see [Sending feedback to Softr](#sending-feedback-to-softr)) |
 
-**Email senders, as the MCP shows them** (read 2026-09-10 and 2026-09-18): `workspace_list_email_senders` lists each workspace sender with a `confirmed` flag, and an address that was added but never verified reads `confirmed: false`. `application_get` showed the app's own sender as `<subdomain>@softr.app`. In a workflow, a `SOFTR_SEND_EMAIL` node chooses its sender through the optional `emailSenderSignatureId` input. Before publishing a workflow that must send from a particular address, check that the address is in the list and confirmed.
+**Email senders, as the MCP shows them** (read 2026-09-10 and 2026-09-18): `workspace_list_email_senders` lists each workspace sender with a `confirmed` flag, and an address that was added but never verified reads `confirmed: false`. `application_get` showed the app's own sender as `<subdomain>@softr.app`. In a workflow, a `SOFTR_SEND_EMAIL` node chooses its sender through the optional `emailSenderSignatureId` input. Before publishing a workflow that must send from a particular address, check that the address is in the list and confirmed. What a send costs, and where it fails, is under [Sending email from a workflow](#sending-email-from-a-workflow) (2026-12-14).
 
 *Per the tools' descriptions (roster of 2026-10-23), not exercised:* a sender has two states. `confirmed` says whether the confirmation link sent to its mailbox was clicked; until it is, apps keep sending from the default Softr address. `domainVerified` says whether the sender domain's DKIM (TXT) and Return-Path (CNAME) records are in place; without them mail already goes out from the custom address, but receiving servers trust it less and may file it as spam or reject it. `workspace_list_email_senders`, `application_get` (its `emailSender`) and `application_configure_email_sender` report both, with the `dnsRecords` to add (type, host relative to `zone`, value, and `fqdn` for DNS providers that want the full name), but as last checked, so they can be out of date. `workspace_verify_email_sender` (`workspaceId` and the sender's `signatureId`) checks again with Softr's email provider. Call it only after the person says the records are added, and do not loop on it: DNS changes can take up to 24 hours, and a check made before a record existed can stay cached as failing for a while.
 
@@ -1842,10 +1842,10 @@ below was written before it existed.
   - **`workflow_validate` is not a safety check for filters.** It returned `READY_TO_PUBLISH` for workflows whose FILTER had no condition at all (2026-11-13). It reports empty required inputs, unconnected integrations, broken references and failed tests, not conditions, so a bare filter that lets every run through passes it.
 - **`LOOP_ACTION_GROUP`'s `loopVariables.items` must reference a plain array**, e.g. `$.records` — a `[*]` projection (e.g. `$.records[*].fields.X`) is rejected by the validator. Per-item references **inside** the loop use `{loopActionGroup.<id>:::loopVariables.items.fields.<fieldId>}` (use the bracket form for ids that start with a digit).
   - **Over a plain array of strings** (a `CUSTOM_CODE` node's `$.body.<key>`, say), the item *is* the value: reference it as bare `{loopActionGroup.<id>:::loopVariables.items}`, nothing after `items` (2026-09-19; accepted by the validator, not yet exercised by a run).
-  - **References into the loop are rejected until the source node's saved sample holds at least one item** (the validator says so). Test the source node on a record that yields a non-empty array before wiring the steps inside the loop.
+  - **References into the loop are rejected until the source node's saved sample holds at least one item** (the validator says so). Test the source node on a record that yields a non-empty array before wiring the steps inside the loop. The same check comes back at publish time: if a later test of the source node saves an empty array, `workflow_validate` and `workflow_publish` refuse ([Sending email from a workflow](#sending-email-from-a-workflow), 2026-12-14).
   - **To put a step inside the loop**, call `workflow_add_node` with `compositeNodeId: <loopNodeId>`. The step lands in the loop's own `actions` / `paths`, not the workflow's.
   - **The loop has a `loopCounter` input**, `{ start, end, step, maxIterations }`. `maxIterations` can be set over MCP and reads back (2026-09-19). We have not run a loop long enough to reach the cap.
-  - **An empty loop does not stop the run** (recorded 2026-09-19). Zero items means zero iterations and a normal completion, and the steps after the loop still run. A guard stamp placed after a loop therefore fires even when nobody was emailed, and consumes the notice. A gate on the item count has to cover the loop and the stamp together; gating only the stamp leaves the guard unset, and the next edit sends again.
+  - **An empty loop does not stop the run** (recorded 2026-09-19). Zero items means zero iterations and a normal completion, and the steps after the loop still run. A guard stamp placed after a loop therefore fires even when nobody was emailed, and consumes the notice. A gate on the item count has to cover the loop and the stamp together; gating only the stamp leaves the guard unset, and the next edit sends again. Confirmed in a published run on 2026-12-14: 0 items, the loop ran 0 times, the run finished without error.
 - **`workflow_update_node_inputs` batches validate against the STORED node state**, not the batch-in-progress — an update that depends on another update in the same batch fails validation. Split dependent updates into sequential calls.
 - **`CUSTOM_CODE` contract** (2026-09-18/19; found by testing, documented nowhere we know of):
   - `inputData` must be a JSON **object**, name → value. The `[{key, value}]` shape other `KEY_VALUE_MAP` inputs take fails the run with `script_args must be an object.`
@@ -1876,7 +1876,7 @@ below was written before it existed.
 - **Run history is readable over MCP** (exercised 2026-11-13). `workflow_list_runs` lists a workflow's runs, newest first, 20 per page (`offset` from `nextOffset`), and `workflow_get_run` returns one run with each step's input, output and error. On a published production workflow it showed 2 runs and the step where each stopped (the filter, both times), which is how to see what a live filter actually let through. Per the descriptions: only the published workflow records runs (tests from `workflow_test_node` / `workflow_test` are not runs), `FINISHED` does not mean every step succeeded (check `stepCountFailed`), runs older than the plan's log retention (7 to 90 days) are left out, and `workflow_get_run_step` reads one loop iteration (not exercised).
 - **Test-safety rules** (which `testRunMode` means what in practice):
   - Record-**write** nodes (`SOFTR_TABLES_UPDATE_RECORD` etc.) are `REAL_ONLY` — **never test them against a production workspace**; the test performs the real write.
-  - `SOFTR_SEND_EMAIL` is `MOCK_AND_REAL` — **always pass `mode: "mock"`**.
+  - `SOFTR_SEND_EMAIL` is `MOCK_AND_REAL` — **always pass `mode: "mock"`**. Inside a loop even a mock test answers `BLOCKED` (2026-12-14); how to test a send there is under [Sending email from a workflow](#sending-email-from-a-workflow).
   - Triggers and `GET_RECORDS` are `REAL_ONLY` but read-only-safe; a record-updated / enters-view trigger test just samples an existing record.
   - `CUSTOM_CODE` is `REAL_ONLY` too, but a node whose code calls no integration and writes nothing is safe to test, and testing it is how you get the non-empty sample later references need (2026-09-19).
 
@@ -1909,6 +1909,50 @@ Verified live 2026-12-11, on two production workflows with a `WEBHOOK` trigger, 
   the workflow's run log ([run history](#workflows) above).
 - **Cost and speed.** A webhook run of one code step plus the reply cost 2 credits. Replies took 0.7 s
   (a 400 from the code step) to 1.8 s (a run that wrote records).
+
+### Sending email from a workflow
+
+Verified live 2026-12-14, on one production workflow of ours: a weekly schedule, a `CUSTOM_CODE` step
+that builds the list of emails, and a `LOOP_ACTION_GROUP` over that list with one send step inside.
+Credits are the run's `creditsConsumption` as `workflow_get_run` reports it.
+
+- **Softr's own "Send email" costs 5 credits per email; Gmail's costs 1.** A run of the code step and
+  one email through `SOFTR_SEND_EMAIL` used 6 credits. The same run with Gmail's "Send email"
+  (`GMAIL_SEND_EMAIL`, through a workspace Gmail connection) used 2. The code step costs 1; the
+  trigger and the loop step cost nothing, and a send that failed cost nothing too (a run whose only
+  send failed used 1 credit). For bulk sends, use Gmail or another provider's send step: at 45 emails
+  a week that is about 46 credits instead of about 226.
+- **`SOFTR_SEND_EMAIL` does not send to example.com.** Postmark delivers Softr's emails, and every send
+  to an `@example.com` address failed with "Unexpected error while sending Postmark email": in a
+  published run, and in a real node test (`mode: "real"`) of the step from two different sender
+  addresses. A real send test needs a real mailbox. Postmark's sink address,
+  `test@blackhole.postmarkapp.com`, may work (not tested).
+- **A send step inside a loop cannot be tested with `workflow_test_node`.** It answered `BLOCKED`, even
+  with `mode: "mock"`: the loop "has no stored test iterations yet", and per-iteration samples come
+  only from testing the loop in the workflow builder (the tool's message; not tried). Two ways that
+  worked:
+  - **A published run.** Point the send at a mailbox you own, set the schedule a few minutes ahead,
+    publish, read the run with `workflow_get_run` (`workflow_get_run_step` with the loop's
+    `iterationContext` gives one item's error), then unpublish and put the live inputs and schedule
+    back.
+  - **A temporary copy of the step outside the loop.** A step there can be node-tested with
+    `mode: "real"`; that is how the example.com failure above was confirmed. Delete it afterwards.
+- **An empty list at run time is fine.** A published run whose code step returned no emails ran the
+  loop 0 times and finished without error, for 1 credit (the code step).
+- **An empty list in the saved sample blocks publishing.** After a node test of the code step that
+  returned 0 emails, `workflow_validate` answered `BLOCKED` with "The referenced bulk actions input
+  list has no items" on each input of the send step that reads the loop item (`to`, `subject` and so
+  on). `workflow_publish` runs the same check (its description says so). The check reads the saved
+  sample, not the live data. Fix: test the step that feeds the loop with inputs that give at least one
+  item (a test mode that sends only to you, say), then change its inputs to the live ones without a
+  new test. For a `CUSTOM_CODE` step that is `workflow_update_custom_code` with the same code and the
+  live `inputData`. The saved sample keeps its item, and `workflow_validate` then answered
+  `READY_TO_PUBLISH`.
+- **Look for a stray send step before publishing.** An extra Gmail "Send email" step, empty except for
+  the Gmail account, stayed in the workflow, most likely from connecting the account in the builder.
+  `workflow_publish` answered `BLOCKED` with "Required input 'to' is missing" (and `subject`, `body`)
+  on that step's id, not the real send step's. Find it with `workflow_get` and delete it with
+  `workflow_delete_node`.
 
 ## Per-application MCP servers
 
